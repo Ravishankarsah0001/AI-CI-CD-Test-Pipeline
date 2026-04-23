@@ -3,15 +3,23 @@ name: Advanced CI/CD Pipeline (AI Ready)
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Choose pipeline mode"
+        required: true
+        default: "success"
+        type: choice
+        options:
+          - success
+          - failure
+          - mixed
 
 env:
   PYTHON_VERSION: "3.10"
 
 jobs:
 
-  # -----------------------------
-  # SETUP
-  # -----------------------------
   setup:
     runs-on: ubuntu-latest
     outputs:
@@ -22,9 +30,7 @@ jobs:
         id: time
         run: echo "start_time=$(date +%s)" >> $GITHUB_OUTPUT
 
-  # -----------------------------
-  # BUILD
-  # -----------------------------
+
   build:
     runs-on: ubuntu-latest
     needs: setup
@@ -40,17 +46,15 @@ jobs:
       - name: Install Dependencies
         run: |
           echo "Installing dependencies..."
-          pip install numpy || echo "ERROR: numpy install failed"
+          pip install numpy
           pip install pandas
 
-      - name: Simulate Build Issues
+      - name: Simulate Build Logs
         run: |
           echo "WARNING: Deprecated package used"
-          echo "ERROR: Build step failed due to missing module"
+          echo "INFO: Build completed"
 
-  # -----------------------------
-  # LINT
-  # -----------------------------
+
   lint:
     runs-on: ubuntu-latest
     needs: build
@@ -63,9 +67,7 @@ jobs:
           echo "Running lint..."
           echo "WARNING: Style issues found"
 
-  # -----------------------------
-  # TEST
-  # -----------------------------
+
   test:
     runs-on: ubuntu-latest
     needs: lint
@@ -73,18 +75,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run Tests
+      - name: Run Tests (Controlled Failure)
         run: |
-          echo "Running tests..."
-          echo "FAILED test_login"
-          echo "AssertionError: expected true but got false"
+          MODE="${{ github.event.inputs.mode }}"
+          
+          echo "Running tests in mode: $MODE"
 
-  # -----------------------------
-  # SECURITY SCAN
-  # -----------------------------
+          if [ "$MODE" = "failure" ]; then
+            echo "ERROR: test_login failed"
+            exit 1
+          fi
+
+          if [ "$MODE" = "mixed" ]; then
+            echo "WARNING: flaky test detected"
+          fi
+
+          echo "All tests passed"
+
+
   security:
     runs-on: ubuntu-latest
     needs: test
+    if: always()
 
     steps:
       - uses: actions/checkout@v4
@@ -92,27 +104,31 @@ jobs:
       - name: Security Scan
         run: |
           echo "Scanning dependencies..."
-          echo "WARNING: Vulnerability detected in package xyz"
+          echo "WARNING: Vulnerability detected"
 
-  # -----------------------------
-  # DEPLOY
-  # -----------------------------
+
   deploy:
     runs-on: ubuntu-latest
     needs: security
+    if: always()
 
     steps:
       - name: Deploy App
         run: |
-          echo "Deploying..."
-          echo "ERROR: Deployment timeout"
+          MODE="${{ github.event.inputs.mode }}"
 
-  # -----------------------------
-  # METRICS GENERATION (IMPORTANT)
-  # -----------------------------
+          if [ "$MODE" = "failure" ]; then
+            echo "ERROR: Deployment timeout"
+            exit 1
+          fi
+
+          echo "Deployment successful"
+
+
   metrics:
     runs-on: ubuntu-latest
     needs: [deploy, setup]
+    if: always()
 
     steps:
       - name: Generate ML JSON
@@ -121,11 +137,22 @@ jobs:
           START=${{ needs.setup.outputs.start_time }}
           DURATION=$((END - START))
 
-          echo "Generating ML input..."
+          MODE="${{ github.event.inputs.mode }}"
+
+          if [ "$MODE" = "failure" ]; then
+            ERRORS=5
+            WARNINGS=3
+          elif [ "$MODE" = "mixed" ]; then
+            ERRORS=2
+            WARNINGS=4
+          else
+            ERRORS=0
+            WARNINGS=1
+          fi
 
           echo "{
-            \"error_count\": 3,
-            \"warning_count\": 2,
+            \"error_count\": $ERRORS,
+            \"warning_count\": $WARNINGS,
             \"dependency_downloads\": 20,
             \"install_steps\": 2,
             \"duration\": $DURATION,
